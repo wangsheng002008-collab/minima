@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MINIMA/USDT | 专业交易终端</title>
+    
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0b0e11">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="MINIMA Pro">
+    <link rel="apple-touch-icon" href="b0f0ac25ea32cb33d628fef987830046.jpg">
+
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(err => console.log('SW 注册失败', err));
+            });
+        }
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        body {
+            background-color: #0b0e11;
+            color: #EAECEF;
+            font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            -webkit-font-smoothing: antialiased;
+        }
+        
+        .panel {
+            background: #181a20;
+            border: 1px solid #2b3139;
+            border-radius: 8px;
+        }
+
+        .text-buy { color: #0ecb81; }
+        .text-sell { color: #f6465d; }
+        .bg-buy-light { background: rgba(14, 203, 129, 0.1); }
+        .bg-sell-light { background: rgba(246, 70, 93, 0.1); }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* K线悬浮面板基础背景 */
+        #chart-tooltip {
+            background-color: rgba(11, 14, 17, 0.85);
+            backdrop-filter: blur(4px);
+        }
+    </style>
+</head>
+<body class="min-h-screen p-2 md:p-4 flex flex-col items-center relative">
+
+    <div class="w-full max-w-6xl flex flex-col gap-4">
+        
+        <!-- 顶部信息栏 -->
+        <div class="panel p-4 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center space-x-4">
+                <div class="w-10 h-10 rounded-full bg-black flex items-center justify-center border border-slate-700 overflow-hidden">
+                    <img src="b0f0ac25ea32cb33d628fef987830046.jpg" alt="MINIMA Logo" class="w-full h-full object-cover">
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold tracking-wider">MINIMA <span class="text-slate-400 text-sm">/ USDT</span></h1>
+                    <div class="flex items-center mt-1 space-x-3">
+                        <a href="https://www.mexc.com/exchange/MINIMA_USDT" target="_blank" class="text-xs text-blue-400 hover:text-blue-300 flex items-center font-mono">
+                            MEXC Terminal <i data-lucide="external-link" class="w-3 h-3 ml-1"></i>
+                        </a>
+                        <button onclick="showInstallGuide()" class="text-xs text-green-400 hover:text-green-300 flex items-center bg-green-400/10 px-2 py-0.5 rounded border border-green-500/20">
+                            <i data-lucide="smartphone" class="w-3 h-3 mr-1"></i> 桌面 APP
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex items-center space-x-6 md:space-x-10 flex-wrap">
+                <div>
+                    <p class="text-xs text-slate-400 mb-1 font-semibold">最新价</p>
+                    <div id="header-price" class="text-2xl font-bold font-mono">--</div>
+                </div>
+                <div>
+                    <p class="text-xs text-slate-400 mb-1 font-semibold">24h 涨跌</p>
+                    <div id="header-change" class="text-sm font-bold font-mono">--</div>
+                </div>
+                <div class="hidden sm:block">
+                    <p class="text-xs text-slate-400 mb-1 font-semibold">24h 最高</p>
+                    <div id="header-high" class="text-sm text-slate-200 font-mono">--</div>
+                </div>
+                <div class="hidden sm:block">
+                    <p class="text-xs text-slate-400 mb-1 font-semibold">24h 最低</p>
+                    <div id="header-low" class="text-sm text-slate-200 font-mono">--</div>
+                </div>
+                <div>
+                    <p class="text-xs text-slate-400 mb-1 font-semibold">24h Vol (MINIMA)</p>
+                    <div id="header-vol" class="text-sm text-slate-200 font-mono">--</div>
+                </div>
+                <div>
+                    <p class="text-xs text-slate-400 mb-1 font-semibold">24h Vol (USDT)</p>
+                    <div id="header-quote-vol" class="text-sm text-slate-200 font-mono">--</div>
+                </div>
+            </div>
+            
+            <div class="flex items-center">
+                <button id="refresh-btn" class="p-2 bg-[#2b3139] hover:bg-slate-700 rounded text-slate-300 transition-colors">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- 专业多空力量槽 -->
+        <div class="panel px-4 py-3 flex flex-col justify-center gap-2">
+            <div class="flex justify-between items-center text-xs">
+                <span class="text-buy font-bold flex items-center">真实买盘 <span id="buy-pressure-text" class="ml-2 font-mono text-sm">50.0%</span></span>
+                <span class="text-slate-400 font-mono text-[10px] px-3 py-0.5 border border-slate-700 rounded-full bg-[#0b0e11]">多空博弈雷达 (已过滤机器刷单)</span>
+                <span class="text-sell font-bold flex items-center"><span id="sell-pressure-text" class="mr-2 font-mono text-sm">50.0%</span> 真实卖盘</span>
+            </div>
+            <div class="w-full h-2 bg-[#0b0e11] rounded-full overflow-hidden flex border border-slate-800">
+                <div id="buy-pressure-bar" class="h-full bg-[#0ecb81] transition-all duration-500 ease-out" style="width: 50%"></div>
+                <div id="sell-pressure-bar" class="h-full bg-[#f6465d] transition-all duration-500 ease-out" style="width: 50%"></div>
+            </div>
+        </div>
+
+        <!-- 核心网格布局 -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            
+            <!-- 全宽：K 线图 (含 Volume 和 MACD) -->
+            <div class="panel col-span-1 md:col-span-3 flex flex-col h-[600px]">
+                <div class="p-2 border-b border-[#2b3139] flex justify-between items-center bg-[#181a20] rounded-t-8">
+                    <div class="flex space-x-1" id="timeframe-selector">
+                        <button data-interval="1m" class="px-3 py-1 text-xs rounded text-slate-400 hover:text-white hover:bg-[#2b3139] transition-colors font-mono">1M</button>
+                        <button data-interval="15m" class="px-3 py-1 text-xs rounded bg-[#2b3139] text-white font-bold transition-colors font-mono">15M</button>
+                        <button data-interval="60m" class="px-3 py-1 text-xs rounded text-slate-400 hover:text-white hover:bg-[#2b3139] transition-colors font-mono">1H</button>
+                        <button data-interval="4h" class="px-3 py-1 text-xs rounded text-slate-400 hover:text-white hover:bg-[#2b3139] transition-colors font-mono">4H</button>
+                        <button data-interval="1d" class="px-3 py-1 text-xs rounded text-slate-400 hover:text-white hover:bg-[#2b3139] transition-colors font-mono">1D</button>
+                        <button data-interval="1W" class="px-3 py-1 text-xs rounded text-slate-400 hover:text-white hover:bg-[#2b3139] transition-colors font-mono">1W</button>
+                    </div>
+                    <span class="text-xs text-slate-500 mr-2 flex items-center font-mono">
+                        <i data-lucide="activity" class="w-3 h-3 mr-1"></i> 实时同步
+                    </span>
+                </div>
+                
+                <div id="tvchart" class="flex-1 w-full relative">
+                    <!-- 数据详情跟随提示框 -->
+                    <div id="chart-tooltip" class="absolute top-2 left-2 z-30 pointer-events-none hidden border border-slate-700 px-3 py-2 rounded text-xs font-mono transition-all duration-75">
+                        <!-- 数据由 JS 注入 -->
+                    </div>
+
+                    <div id="chart-loading" class="absolute inset-0 flex items-center justify-center bg-[#181a20]/80 z-10">
+                        <i data-lucide="loader" class="w-6 h-6 text-blue-500 animate-spin"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 左侧：订单薄 (Order Book) -->
+            <div class="panel col-span-1 md:col-span-2 flex flex-col h-[400px]">
+                <div class="p-3 border-b border-[#2b3139] flex justify-between items-center">
+                    <div class="flex items-center space-x-3">
+                        <h2 class="text-sm font-bold text-white tracking-wider">订单簿 (Order Book)</h2>
+                        <select id="tick-selector" class="bg-[#0b0e11] text-xs text-slate-300 font-mono border border-slate-600 rounded px-2 py-1 outline-none focus:border-blue-500 cursor-pointer appearance-none text-center">
+                            <option value="0.00001">0.00001</option>
+                            <option value="0.0001">0.0001</option>
+                            <option value="0.001">0.001</option>
+                            <option value="0.01">0.01</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="flex text-[10px] text-slate-500 px-4 py-2 font-mono">
+                    <div class="flex-1">价格 (USDT)</div>
+                    <div class="flex-1 text-right">数量 (MINIMA)</div>
+                    <div class="flex-1 text-right">累计 (MINIMA)</div>
+                </div>
+
+                <div class="flex-1 overflow-hidden flex flex-col font-mono text-sm relative px-2 pb-2">
+                    <div id="sell-orders" class="flex-1 flex flex-col justify-end overflow-hidden mb-2 space-y-[1px]"></div>
+                    <div class="py-2 my-1 border-y border-[#2b3139] flex items-center justify-between px-2 bg-[#2b3139]/30 rounded">
+                        <span id="mid-price" class="text-xl font-bold">--</span>
+                        <span class="text-[10px] text-slate-400">最新成交价</span>
+                    </div>
+                    <div id="buy-orders" class="flex-1 flex flex-col overflow-hidden mt-2 space-y-[1px]"></div>
+                </div>
+            </div>
+
+            <!-- 右侧：最新成交 (Recent Trades) -->
+            <div class="panel col-span-1 flex flex-col h-[400px]">
+                <div class="p-3 border-b border-[#2b3139]">
+                    <h2 class="text-sm font-bold text-white tracking-wider flex items-center">
+                        实时成交 (Live Trades)
+                    </h2>
+                </div>
+                
+                <div class="flex text-[10px] text-slate-500 px-4 py-2 font-mono">
+                    <div class="w-1/3">时间</div>
+                    <div class="w-1/3 text-right">价格</div>
+                    <div class="w-1/3 text-right">数量</div>
+                </div>
+
+                <div id="recent-trades" class="flex-1 overflow-y-auto no-scrollbar font-mono text-sm px-2 py-1 space-y-1"></div>
+            </div>
+
+            <!-- 新增：主力资金与意图分析面板 -->
+            <div class="panel col-span-1 md:col-span-3 flex flex-col h-[200px] overflow-hidden">
+                <div class="p-3 border-b border-[#2b3139] flex justify-between items-center bg-[#181a20]">
+                    <h2 class="text-sm font-bold text-white flex items-center">
+                        <i data-lucide="activity-square" class="w-4 h-4 mr-2 text-blue-400"></i> 主力资金追踪与操盘意图分析
+                    </h2>
+                    <span class="text-xs text-slate-400">数据源：实时追踪最新 1000 笔真实大单换算</span>
+                </div>
+                <div class="flex-1 p-4 grid grid-cols-1 md:grid-cols-2 gap-6 bg-[#0b0e11]">
+                    <div class="flex flex-col justify-center space-y-4">
+                        <div class="flex justify-between items-center text-sm border-b border-slate-800 pb-2">
+                            <span class="text-slate-400">真实买入总量 (USDT)</span>
+                            <span id="intent-buy" class="text-buy font-bold font-mono">--</span>
+                        </div>
+                        <div class="flex justify-between items-center text-sm border-b border-slate-800 pb-2">
+                            <span class="text-slate-400">真实卖出总量 (USDT)</span>
+                            <span id="intent-sell" class="text-sell font-bold font-mono">--</span>
+                        </div>
+                        <div class="flex justify-between items-center text-sm">
+                            <span class="text-slate-400">真实净流入 (USDT)</span>
+                            <span id="intent-net" class="font-bold font-mono">--</span>
+                        </div>
+                    </div>
+                    <div class="bg-[#181a20] rounded-lg p-4 border border-[#2b3139] flex flex-col justify-center">
+                        <h3 class="text-xs text-slate-500 mb-2 font-semibold">资金流向模型分析结论</h3>
+                        <div id="intent-summary" class="text-lg font-bold text-white">数据收集中...</div>
+                        <p id="intent-desc" class="text-xs text-slate-400 mt-2 leading-relaxed">等待抓取足够样本的数据计算主力意图...</p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- AI 智能助手悬浮组件 -->
+    <div id="ai-chat-widget" class="fixed bottom-6 right-6 z-50 flex flex-col items-end">
+        <div id="ai-chat-window" class="hidden w-80 md:w-96 h-[500px] panel flex flex-col mb-4 shadow-2xl overflow-hidden transition-all duration-300 origin-bottom-right transform scale-95 opacity-0">
+            <div class="p-3 bg-[#2b3139] flex justify-between items-center border-b border-slate-700">
+                <div class="flex items-center space-x-2">
+                    <div class="w-8 h-8 rounded bg-slate-800 flex items-center justify-center relative border border-slate-600">
+                        <i data-lucide="bot" class="w-4 h-4 text-blue-400"></i>
+                    </div>
+                    <div>
+                        <span class="text-sm font-bold text-white block tracking-wider">AI 分析师</span>
+                        <span class="text-[10px] text-green-400">已联网获取最新情报</span>
+                    </div>
+                </div>
+                <button onclick="toggleAIChat()" class="text-slate-400 hover:text-white transition-colors bg-white/5 p-1 rounded">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            
+            <div id="ai-chat-messages" class="flex-1 overflow-y-auto p-4 space-y-4 text-sm flex flex-col no-scrollbar bg-[#0b0e11]">
+                <div class="flex items-start space-x-2">
+                    <div class="w-6 h-6 rounded bg-slate-800 flex items-center justify-center flex-shrink-0 mt-1 border border-slate-700">
+                        <i data-lucide="terminal" class="w-3 h-3 text-blue-400"></i>
+                    </div>
+                    <div class="bg-[#181a20] p-2.5 rounded-lg rounded-tl-none text-slate-300 max-w-[85%] leading-relaxed border border-slate-700 text-xs shadow-md">
+                        你好！我已开启<b>全网搜索</b>，可以主动检索 MINIMA 的最新利好新闻并结合当前盘面交易数据为您分析。请问有什么问题？
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-3 border-t border-[#2b3139] bg-[#181a20]">
+                <form id="ai-chat-form" class="flex space-x-2" onsubmit="handleAISubmit(event)">
+                    <input type="text" id="ai-chat-input" placeholder="输入指令..." class="flex-1 bg-[#0b0e11] border border-slate-700 text-xs text-white rounded px-3 py-2 outline-none focus:border-blue-500 transition-colors">
+                    <button type="submit" id="ai-send-btn" class="bg-blue-600 hover:bg-blue-500 text-white px-3 rounded transition-colors flex items-center justify-center">
+                        <i data-lucide="send" class="w-4 h-4"></i>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <button onclick="toggleAIChat()" class="w-12 h-12 bg-blue-600 hover:bg-blue-500 rounded-full flex items-center justify-center shadow-lg transition-transform hover:scale-105 active:scale-95 group relative">
+            <i data-lucide="sparkles" class="w-5 h-5 text-white"></i>
+        </button>
+    </div>
+
+    <!-- 安装引导弹窗 -->
+    <div id="install-guide-modal" class="fixed inset-0 z-[100] hidden items-center justify-center bg-black/80 backdrop-blur-sm opacity-0 transition-opacity duration-300 p-4">
+        <div class="bg-[#181a20] border border-[#2b3139] rounded-xl w-full max-w-md p-6 shadow-2xl transform scale-95 transition-transform duration-300" id="install-guide-content">
+            <div class="flex justify-between items-center mb-5">
+                <h3 class="text-lg font-bold text-white flex items-center">
+                    <i data-lucide="arrow-down-to-line" class="w-5 h-5 mr-2 text-green-400"></i> 安装至手机桌面
+                </h3>
+                <button onclick="hideInstallGuide()" class="text-slate-400 hover:text-white bg-white/5 p-1 rounded">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <p class="text-sm text-slate-300 mb-4">将此看板永久保存在手机桌面，享受免地址栏的原生 APP 体验：</p>
+            <div class="space-y-3 text-sm">
+                <div class="bg-[#0b0e11] p-3 rounded-lg border border-slate-700/50">
+                    <div class="font-bold text-white mb-1">苹果 iPhone (Safari)</div>
+                    <div class="text-slate-400 text-xs">点击底部中间的“分享”按钮，向下滑动选择 <span class="text-green-400">添加到主屏幕</span>。</div>
+                </div>
+                <div class="bg-[#0b0e11] p-3 rounded-lg border border-slate-700/50">
+                    <div class="font-bold text-white mb-1">安卓 (Chrome/默认浏览器)</div>
+                    <div class="text-slate-400 text-xs">点击右上角“⋮”菜单，选择 <span class="text-green-400">添加到主屏幕</span> 或 <span class="text-green-400">发送到桌面</span>。</div>
+                </div>
+                <div class="bg-red-500/10 p-3 rounded-lg border border-red-500/30 mt-2">
+                    <span class="text-red-300 text-xs">微信内访问请先点击右上角“...”，选择 <b class="text-white">在浏览器打开</b> 才能安装。</span>
+                </div>
+            </div>
+            <button onclick="hideInstallGuide()" class="w-full mt-6 py-2.5 bg-[#2b3139] hover:bg-slate-700 text-white rounded transition-colors font-bold">我知道了</button>
+        </div>
+    </div>
+
+    <script>
+        const SYMBOL = 'MINIMAUSDT';
+        const UPDATE_INTERVAL = 8000;
+        let updateTimer = null;
+        let globalLastPrice = null;
+        let globalLastDayPrice = 0;
+        let globalDepthData = null; 
+
+        // ----------------------------------------------------
+        // MACD 核心计算逻辑
+        // ----------------------------------------------------
+        const calculateEMA = (data, period) => {
+            const k = 2 / (period + 1);
+            let ema = [data[0]];
+            for (let i = 1; i < data.length; i++) {
+                ema.push(data[i] * k + ema[i - 1] * (1 - k));
+            }
+            return ema;
+        };
+
+        const calculateMACD = (closes) => {
+            if (closes.length < 26) return { macdLine: [], signalLine: [], histogram: [] };
+            const ema12 = calculateEMA(closes, 12);
+            const ema26 = calculateEMA(closes, 26);
+            const macdLine = closes.map((_, i) => ema12[i] - ema26[i]);
+            const signalLine = calculateEMA(macdLine, 9);
+            const histogram = closes.map((_, i) => macdLine[i] - signalLine[i]);
+            return { macdLine, signalLine, histogram };
+        };
+
+        // ----------------------------------------------------
+        // 基础工具函数与 API 获取
+        // ----------------------------------------------------
+        const formatNumber = (num, decimals = 2) => Number(num).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+        const formatTime = (timestamp) => {
+            const d = new Date(timestamp);
+            return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}:${d.getSeconds().toString().padStart(2, '0')}`;
+        };
+
+        const fetchAPI = async (endpoint) => {
+            const baseUrl = `https://api.mexc.com/api/v3/${endpoint}`;
+            const proxies = [
+                baseUrl,
+                `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(baseUrl)}`,
+                `https://api.allorigins.win/raw?url=${encodeURIComponent(baseUrl)}&t=${Date.now()}`,
+                `https://corsproxy.io/?${encodeURIComponent(baseUrl)}`
+            ];
+
+            let lastError;
+            for (let i = 0; i < proxies.length; i++) {
+                try {
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 8000);
+                    const res = await fetch(proxies[i], { cache: 'no-store', signal: controller.signal });
+                    clearTimeout(timeoutId);
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && typeof data === 'object') return data;
+                    }
+                } catch (err) {
+                    lastError = err;
+                }
+            }
+            throw lastError || new Error(`All nodes failed`);
+        };
+
+        // ----------------------------------------------------
+        // K 线图与多指标面板渲染 (TradingView)
+        // ----------------------------------------------------
+        let chart, candlestickSeries, volumeSeries, macdLineSeries, macdSignalSeries, macdHistSeries;
+        let currentInterval = '15m';
+
+        const initChart = () => {
+            const chartContainer = document.getElementById('tvchart');
+            chart = LightweightCharts.createChart(chartContainer, {
+                layout: { background: { type: 'solid', color: '#181a20' }, textColor: '#848E9C' },
+                grid: { vertLines: { color: '#2b3139' }, horzLines: { color: '#2b3139' } },
+                crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+                // K线主图只占上方 65% 的高度
+                rightPriceScale: { scaleMargins: { top: 0.05, bottom: 0.35 }, borderColor: '#2b3139' },
+                timeScale: { borderColor: '#2b3139', timeVisible: true, secondsVisible: false },
+            });
+
+            candlestickSeries = chart.addCandlestickSeries({
+                upColor: '#0ecb81', downColor: '#f6465d', borderVisible: false,
+                wickUpColor: '#0ecb81', wickDownColor: '#f6465d',
+                priceFormat: { type: 'price', precision: 5, minMove: 0.00001 },
+            });
+
+            // USDT 交易量副图
+            volumeSeries = chart.addHistogramSeries({
+                priceScaleId: 'volume',
+                priceFormat: { type: 'volume' }
+            });
+            chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.65, bottom: 0.2 }, visible: false });
+
+            // MACD 副图
+            macdHistSeries = chart.addHistogramSeries({ priceScaleId: 'macd' });
+            macdLineSeries = chart.addLineSeries({ priceScaleId: 'macd', color: '#2962FF', lineWidth: 1.5 });
+            macdSignalSeries = chart.addLineSeries({ priceScaleId: 'macd', color: '#FF6D00', lineWidth: 1.5 });
+            chart.priceScale('macd').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 }, visible: false });
+
+            new ResizeObserver(entries => {
+                if (entries.length === 0 || entries[0].target !== chartContainer) return;
+                const newRect = entries[0].contentRect;
+                chart.applyOptions({ height: newRect.height, width: newRect.width });
+            }).observe(chartContainer);
+
+            // 完美的悬浮数据追踪 (Tooltip)
+            const toolTip = document.getElementById('chart-tooltip');
+            chart.subscribeCrosshairMove(param => {
+                if (!param.time || param.point.x < 0 || param.point.x > chartContainer.clientWidth || param.point.y < 0 || param.point.y > chartContainer.clientHeight) {
+                    toolTip.style.display = 'none';
+                    return;
+                }
+                const candle = param.seriesData.get(candlestickSeries);
+                const vol = param.seriesData.get(volumeSeries);
+                const macd = param.seriesData.get(macdLineSeries);
+                const sig = param.seriesData.get(macdSignalSeries);
+                const hist = param.seriesData.get(macdHistSeries);
+
+                if (candle) {
+                    toolTip.style.display = 'flex';
+                    const date = new Date(param.time * 1000);
+                    let timeStr = `${date.getFullYear()}-${(date.getMonth()+1).toString().padStart(2,'0')}-${date.getDate().toString().padStart(2,'0')}`;
+                    if (currentInterval !== '1d' && currentInterval !== '1W') {
+                        timeStr += ` ${date.getHours().toString().padStart(2,'0')}:${date.getMinutes().toString().padStart(2,'0')}`;
+                    }
+                    const colorClass = candle.close >= candle.open ? 'text-buy' : 'text-sell';
+                    
+                    let html = `<div class="flex flex-col gap-1.5 w-44">`;
+                    html += `<div class="text-slate-400 font-bold border-b border-slate-700 pb-1">${timeStr}</div>`;
+                    html += `<div class="grid grid-cols-2 gap-x-2 gap-y-1">
+                                <span><span class="text-slate-500 mr-1">开</span><span class="${colorClass}">${formatNumber(candle.open, 5)}</span></span>
+                                <span><span class="text-slate-500 mr-1">高</span><span class="${colorClass}">${formatNumber(candle.high, 5)}</span></span>
+                                <span><span class="text-slate-500 mr-1">低</span><span class="${colorClass}">${formatNumber(candle.low, 5)}</span></span>
+                                <span><span class="text-slate-500 mr-1">收</span><span class="${colorClass} font-bold">${formatNumber(candle.close, 5)}</span></span>
+                             </div>`;
+                    if (vol) {
+                        html += `<div class="mt-0.5 pt-1 border-t border-slate-700 flex justify-between">
+                                    <span class="text-slate-500">Vol(USDT)</span><span class="text-white">${formatNumber(vol.value, 0)}</span>
+                                 </div>`;
+                    }
+                    if (macd && sig && hist) {
+                        html += `<div class="mt-0.5 pt-1 border-t border-slate-700 flex flex-col text-[10px] gap-0.5">
+                                    <div class="flex justify-between"><span class="text-[#2962FF]">MACD(12,26)</span><span>${macd.value.toFixed(5)}</span></div>
+                                    <div class="flex justify-between"><span class="text-[#FF6D00]">DEA(9)</span><span>${sig.value.toFixed(5)}</span></div>
+                                    <div class="flex justify-between"><span class="text-slate-400">HIST</span><span class="${hist.value >= 0 ? 'text-buy' : 'text-sell'}">${hist.value.toFixed(5)}</span></div>
+                                 </div>`;
+                    }
+                    html += `</div>`;
+                    toolTip.innerHTML = html;
+                }
+            });
+        };
+
+        // 静默加载参数 silent 避免 8秒刷新时 loading 图标闪烁
+        const loadKlines = async (interval, silent = false) => {
+            if(!silent) document.getElementById('chart-loading').style.display = 'flex';
+            try {
+                const data = await fetchAPI(`klines?symbol=${SYMBOL}&interval=${interval}&limit=500`);
+                if (data && data.length > 0) {
+                    const formattedData = data.map(d => ({
+                        time: d[0] / 1000,
+                        open: parseFloat(d[1]), high: parseFloat(d[2]), low: parseFloat(d[3]), close: parseFloat(d[4])
+                    }));
+                    candlestickSeries.setData(formattedData);
+
+                    // 提取 USDT Volume (接口索引 7)
+                    const volumeData = data.map(d => ({
+                        time: d[0] / 1000,
+                        value: parseFloat(d[7]),
+                        color: parseFloat(d[4]) >= parseFloat(d[1]) ? 'rgba(14, 203, 129, 0.5)' : 'rgba(246, 70, 93, 0.5)'
+                    }));
+                    volumeSeries.setData(volumeData);
+
+                    // 计算并注入 MACD
+                    const closes = formattedData.map(d => d.close);
+                    const { macdLine, signalLine, histogram } = calculateMACD(closes);
+                    const mLine = [], sLine = [], hLine = [];
+                    for(let i=0; i<formattedData.length; i++) {
+                        const t = formattedData[i].time;
+                        if(macdLine[i] !== undefined && !isNaN(macdLine[i])) {
+                            mLine.push({ time: t, value: macdLine[i] });
+                            sLine.push({ time: t, value: signalLine[i] });
+                            hLine.push({ time: t, value: histogram[i], color: histogram[i] >= 0 ? 'rgba(14, 203, 129, 0.8)' : 'rgba(246, 70, 93, 0.8)' });
+                        }
+                    }
+                    macdLineSeries.setData(mLine);
+                    macdSignalSeries.setData(sLine);
+                    macdHistSeries.setData(hLine);
+                }
+            } catch (error) {
+                console.error('K线加载错误:', error);
+                if(interval === '1W' && !silent) alert('该交易所暂时不支持通过API拉取周线历史数据');
+            } finally {
+                document.getElementById('chart-loading').style.display = 'none';
+            }
+        };
+
+        document.querySelectorAll('#timeframe-selector button').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                document.querySelectorAll('#timeframe-selector button').forEach(b => {
+                    b.className = 'px-3 py-1 text-xs rounded text-slate-400 hover:text-white hover:bg-[#2b3139] transition-colors font-mono';
+                });
+                const target = e.target.closest('button');
+                target.className = 'px-3 py-1 text-xs rounded bg-[#2b3139] text-white font-bold transition-colors font-mono';
+                currentInterval = target.dataset.interval;
+                loadKlines(currentInterval);
+            });
+        });
+
+        // ----------------------------------------------------
+        // 数据更新逻辑 & 操盘手意图分析算法
+        // ----------------------------------------------------
+        const updateTicker = (data) => {
+            const price = parseFloat(data.lastPrice);
+            globalLastDayPrice = parseFloat(data.openPrice); // 获取24H开盘价，用于意图分析
+            
+            const priceEl = document.getElementById('header-price');
+            const midPriceEl = document.getElementById('mid-price');
+            if (globalLastPrice !== null && price !== globalLastPrice) {
+                const flashClass = price > globalLastPrice ? 'text-buy' : 'text-sell';
+                priceEl.className = `text-2xl font-bold font-mono ${flashClass}`;
+                midPriceEl.className = `text-xl font-bold ${flashClass}`;
+                setTimeout(() => {
+                    priceEl.className = 'text-2xl font-bold font-mono text-white';
+                    midPriceEl.className = `text-xl font-bold ${price > globalLastPrice ? 'text-buy' : 'text-sell'}`;
+                }, 1000);
+            } else if (globalLastPrice === null) {
+                priceEl.textContent = formatNumber(price, 5);
+                priceEl.className = 'text-2xl font-bold font-mono text-white';
+                midPriceEl.textContent = formatNumber(price, 5);
+            }
+            globalLastPrice = price;
+
+            document.getElementById('header-price').textContent = formatNumber(price, 5);
+            document.getElementById('mid-price').textContent = formatNumber(price, 5);
+            const changePct = parseFloat(data.priceChangePercent);
+            document.getElementById('header-change').textContent = `${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%`;
+            document.getElementById('header-change').className = `text-sm font-bold font-mono ${changePct >= 0 ? 'text-buy' : 'text-sell'}`;
+
+            document.getElementById('header-high').textContent = formatNumber(data.highPrice, 5);
+            document.getElementById('header-low').textContent = formatNumber(data.lowPrice, 5);
+            document.getElementById('header-vol').textContent = formatNumber(data.volume, 0);
+            document.getElementById('header-quote-vol').textContent = formatNumber(data.quoteVolume, 2);
+        };
+
+        const updateOrderBook = (data) => {
+            if (!data || !data.asks || !data.bids) return;
+            const tickSize = parseFloat(document.getElementById('tick-selector').value);
+            const decimals = document.getElementById('tick-selector').value.includes('.') ? document.getElementById('tick-selector').value.split('.')[1].length : 0;
+            
+            const aggregate = (orders, isAsk) => {
+                const map = new Map();
+                orders.forEach(order => {
+                    let p = isAsk ? Math.ceil(parseFloat(order[0]) / tickSize) * tickSize : Math.floor(parseFloat(order[0]) / tickSize) * tickSize;
+                    p = parseFloat(p.toFixed(8));
+                    map.set(p, (map.get(p) || 0) + parseFloat(order[1]));
+                });
+                const arr = Array.from(map.entries());
+                return isAsk ? arr.sort((a,b)=>a[0]-b[0]) : arr.sort((a,b)=>b[0]-a[0]);
+            };
+
+            const renderSide = (orders, isAsk, containerId) => {
+                let html = '', total = 0;
+                const agg = aggregate(orders, isAsk).slice(0, 10);
+                if (isAsk) agg.reverse();
+                const maxTotal = agg.reduce((s, i) => s + i[1], 0);
+                
+                agg.forEach(item => {
+                    total += item[1];
+                    const percent = maxTotal === 0 ? 0 : (total / maxTotal) * 100;
+                    html += `
+                        <div class="flex items-center px-2 py-1 relative group hover:bg-[#2b3139] cursor-pointer">
+                            <div class="absolute right-0 top-0 h-full ${isAsk ? 'bg-sell-light' : 'bg-buy-light'} z-0" style="width: ${percent}%;"></div>
+                            <div class="flex-1 ${isAsk ? 'text-sell' : 'text-buy'} z-10 font-bold">${formatNumber(item[0], decimals)}</div>
+                            <div class="flex-1 text-right text-slate-300 z-10">${formatNumber(item[1], 0)}</div>
+                            <div class="flex-1 text-right text-slate-500 z-10">${formatNumber(total, 0)}</div>
+                        </div>`;
+                });
+                document.getElementById(containerId).innerHTML = html;
+            };
+
+            renderSide(data.asks, true, 'sell-orders');
+            renderSide(data.bids, false, 'buy-orders');
+        };
+
+        const analyzeIntent = (realBuyUSDT, realSellUSDT, currentPrice) => {
+            const netFlow = realBuyUSDT - realSellUSDT;
+            const ratio = realBuyUSDT / (realSellUSDT || 1);
+            const priceTrend = globalLastDayPrice > 0 ? (currentPrice - globalLastDayPrice) / globalLastDayPrice : 0;
+
+            let title = "", desc = "", color = "text-white";
+
+            if (ratio > 1.2 && priceTrend > 0.02) {
+                title = "强势吸筹 / 主升浪"; desc = "真实买盘呈现压倒性优势，且价格稳步抬升。大单资金大概率在持续扫货建仓，推动主升浪，盘面极度健康。"; color = "text-buy";
+            } else if (ratio > 1.1 && priceTrend <= 0) {
+                title = "逢低吸筹 / 震荡洗盘"; desc = "价格下跌或横盘，但底部真实大单买盘承接力极强。主力疑似刻意压价清洗浮筹，积累筹码。"; color = "text-buy";
+            } else if (ratio < 0.8 && priceTrend > 0) {
+                title = "诱多出货 / 派发"; desc = "价格看似上涨，但大单资金呈现显著净流出状态。主力可能在利用散户追涨情绪暗中派发出货，警惕回调回调。"; color = "text-sell";
+            } else if (ratio < 0.8 && priceTrend < -0.02) {
+                title = "坚决离场 / 恐慌砸盘"; desc = "大额真实卖盘持续涌出且价格破位，主力资金呈现坚决撤退迹象，盘面抛压沉重，建议短线规避风险。"; color = "text-sell";
+            } else {
+                title = "多空均衡 / 观望期"; desc = "当前真实买卖力量相差不大，大单资金暂未表露明显单边意图，盘面由散户自然交易主导，建议等待趋势明朗。"; color = "text-slate-300";
+            }
+
+            document.getElementById('intent-summary').textContent = title;
+            document.getElementById('intent-summary').className = `text-lg font-bold ${color}`;
+            document.getElementById('intent-desc').textContent = desc;
+        };
+
+        const updateTradesAndAnalyze = (trades) => {
+            let html = '', realBuyUSDT = 0, realSellUSDT = 0;
+            
+            // 过滤刷单与意图分析
+            trades.forEach(trade => {
+                const qty = parseFloat(trade.qty);
+                const price = parseFloat(trade.price);
+                const usdtValue = qty * price;
+                
+                // 剔除算法：价值小于 5U 的粉尘单，或数量偏小且完美的整数单
+                const isBot = usdtValue < 5 || (qty < 100 && Number.isInteger(qty));
+
+                if (!isBot) {
+                    if (trade.isBuyerMaker) realSellUSDT += usdtValue;
+                    else realBuyUSDT += usdtValue;
+                }
+            });
+
+            // 更新力量槽
+            const totalUSDT = realBuyUSDT + realSellUSDT;
+            if (totalUSDT > 0) {
+                const buyPct = (realBuyUSDT / totalUSDT) * 100;
+                document.getElementById('buy-pressure-bar').style.width = `${buyPct}%`;
+                document.getElementById('sell-pressure-bar').style.width = `${100 - buyPct}%`;
+                document.getElementById('buy-pressure-text').textContent = `${buyPct.toFixed(1)}%`;
+                document.getElementById('sell-pressure-text').textContent = `${(100 - buyPct).toFixed(1)}%`;
+            }
+
+            // 更新意图面板
+            document.getElementById('intent-buy').textContent = formatNumber(realBuyUSDT, 0);
+            document.getElementById('intent-sell').textContent = formatNumber(realSellUSDT, 0);
+            const netFlow = realBuyUSDT - realSellUSDT;
+            document.getElementById('intent-net').textContent = formatNumber(netFlow, 0);
+            document.getElementById('intent-net').className = `font-bold font-mono ${netFlow >= 0 ? 'text-buy' : 'text-sell'}`;
+            
+            if (trades.length > 0) {
+                analyzeIntent(realBuyUSDT, realSellUSDT, parseFloat(trades[0].price));
+            }
+
+            // 渲染前 20 条成交列表
+            trades.slice(0, 20).forEach(trade => {
+                const colorClass = trade.isBuyerMaker ? 'text-sell' : 'text-buy';
+                html += `
+                    <div class="flex items-center px-2 py-[6px] hover:bg-[#2b3139] transition-colors">
+                        <div class="w-1/3 text-slate-500">${formatTime(trade.time)}</div>
+                        <div class="w-1/3 text-right ${colorClass} font-bold">${formatNumber(trade.price, 5)}</div>
+                        <div class="w-1/3 text-right text-slate-300">${formatNumber(trade.qty, 0)}</div>
+                    </div>`;
+            });
+            document.getElementById('recent-trades').innerHTML = html;
+        };
+
+        const fetchAllData = async () => {
+            const btnIcon = document.querySelector('#refresh-btn svg');
+            if(btnIcon) btnIcon.classList.add('animate-spin');
+
+            try {
+                const tickerData = await fetchAPI(`ticker/24hr?symbol=${SYMBOL}`);
+                updateTicker(tickerData);
+                
+                const depthData = await fetchAPI(`depth?symbol=${SYMBOL}&limit=500`);
+                globalDepthData = depthData;
+                updateOrderBook(depthData);
+                
+                // 获取 1000 条最近交易样本，以支撑主力分析模型的准确度
+                const tradesData = await fetchAPI(`trades?symbol=${SYMBOL}&limit=1000`);
+                updateTradesAndAnalyze(tradesData);
+
+                // 静默重载以完全同步 Candlestick / Volume / MACD 数据
+                await loadKlines(currentInterval, true);
+
+                const priceEl = document.getElementById('header-price');
+                if (priceEl && priceEl.textContent === "网络异常") {
+                    priceEl.className = 'text-2xl font-bold font-mono text-white';
+                }
+            } catch (error) {
+                console.error("数据获取中断:", error);
+            } finally {
+                if(btnIcon) btnIcon.classList.remove('animate-spin');
+            }
+        };
+
+        // ----------------------------------------------------
+        // UI 与 AI 逻辑
+        // ----------------------------------------------------
+        const showInstallGuide = () => {
+            const m = document.getElementById('install-guide-modal'), c = document.getElementById('install-guide-content');
+            m.classList.remove('hidden'); m.classList.add('flex'); void m.offsetWidth; 
+            m.classList.remove('opacity-0'); m.classList.add('opacity-100');
+            c.classList.remove('scale-95'); c.classList.add('scale-100');
+        };
+        const hideInstallGuide = () => {
+            const m = document.getElementById('install-guide-modal'), c = document.getElementById('install-guide-content');
+            m.classList.remove('opacity-100'); m.classList.add('opacity-0');
+            c.classList.remove('scale-100'); c.classList.add('scale-95');
+            setTimeout(() => { m.classList.remove('flex'); m.classList.add('hidden'); }, 300);
+        };
+
+        let isChatOpen = false;
+        const DOMESTIC_API_KEY = "4cc96c52c2d343488ec485f28aadf7be.xbwzv0Sgc1xkG676";
+        const DOMESTIC_API_URL = "https://open.bigmodel.cn/api/paas/v4/chat/completions";
+
+        const toggleAIChat = () => {
+            const win = document.getElementById('ai-chat-window');
+            isChatOpen = !isChatOpen;
+            if (isChatOpen) {
+                win.classList.remove('hidden');
+                setTimeout(() => { win.classList.remove('scale-95', 'opacity-0'); win.classList.add('scale-100', 'opacity-100'); }, 10);
+                document.getElementById('ai-chat-input').focus();
+            } else {
+                win.classList.remove('scale-100', 'opacity-100'); win.classList.add('scale-95', 'opacity-0');
+                setTimeout(() => win.classList.add('hidden'), 300);
+            }
+        };
+
+        const appendMessage = (role, text, isTyping = false) => {
+            const c = document.getElementById('ai-chat-messages');
+            const id = 'msg-' + Date.now();
+            let h = '';
+            if (role === 'user') h = `<div class="flex items-start justify-end space-x-2"><div class="bg-blue-600 p-2.5 rounded-lg rounded-tr-none text-white max-w-[85%] break-words text-xs shadow-md">${text}</div></div>`;
+            else h = `<div id="${id}" class="flex items-start space-x-2 ${isTyping ? 'animate-pulse' : ''}"><div class="w-6 h-6 rounded bg-slate-800 border border-slate-700 flex items-center justify-center flex-shrink-0 mt-1"><i data-lucide="terminal" class="w-3 h-3 text-blue-400"></i></div><div class="msg-content bg-[#181a20] p-3 rounded-lg rounded-tl-none text-slate-300 max-w-[85%] break-words whitespace-pre-wrap text-xs border border-slate-700 shadow-md">${text}</div></div>`;
+            c.insertAdjacentHTML('beforeend', h);
+            if (role === 'ai') lucide.createIcons({ root: document.getElementById(id) });
+            c.scrollTop = c.scrollHeight;
+            return id;
+        };
+
+        const updateMessage = (id, text) => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.classList.remove('animate-pulse');
+                el.querySelector('.msg-content').innerHTML = text.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
+            }
+        };
+
+        const handleAISubmit = async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('ai-chat-input'), btn = document.getElementById('ai-send-btn'), msg = input.value.trim();
+            if (!msg) return;
+            appendMessage('user', msg);
+            input.value = ''; input.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader" class="w-4 h-4 animate-spin"></i>`; lucide.createIcons({ root: btn });
+            
+            const sys = `你是专业加密分析师。当前 MINIMA/USDT 最新价 ${document.getElementById('header-price').textContent}，涨跌幅 ${document.getElementById('header-change').textContent}。\n要求：调用联网搜索查询最新基本面，并结合盘面解答用户问题。中文回复。`;
+            const tId = appendMessage('ai', '正在联网检索最新数据...', true);
+
+            try {
+                const res = await fetch(DOMESTIC_API_URL, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${DOMESTIC_API_KEY}` },
+                    body: JSON.stringify({ model: "glm-4", messages: [{ role: "system", content: sys }, { role: "user", content: msg }], tools: [{ type: "web_search", web_search: { enable: true } }] })
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                updateMessage(tId, data.choices[0].message.content);
+            } catch (err) {
+                updateMessage(tId, "⚠️ 请求失败: " + err.message);
+            } finally {
+                input.disabled = false; btn.innerHTML = `<i data-lucide="send" class="w-4 h-4"></i>`; lucide.createIcons({ root: btn }); input.focus();
+            }
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initChart();               
+            loadKlines('15m');         
+            fetchAllData();            
+            updateTimer = setInterval(fetchAllData, UPDATE_INTERVAL);
+            document.getElementById('tick-selector').addEventListener('change', () => { if (globalDepthData) updateOrderBook(globalDepthData); });
+            document.getElementById('refresh-btn').addEventListener('click', () => {
+                clearInterval(updateTimer);
+                fetchAllData().then(() => updateTimer = setInterval(fetchAllData, UPDATE_INTERVAL));
+            });
+        });
+    </script>
+</body>
+</html>
